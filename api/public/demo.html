@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Print API Demo</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#f4f4f4;margin:0;padding:20px;display:flex;justify-content:center}
+  .c{background:#fff;padding:1.5rem 2rem;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.1);max-width:760px;width:100%}
+  h1{margin-top:0} label{display:block;font-weight:600;margin:1rem 0 .3rem}
+  input,textarea,button{width:100%;box-sizing:border-box;padding:.6rem;font-size:1rem;border:1px solid #ccc;border-radius:4px}
+  textarea{font-family:ui-monospace,monospace;font-size:.85rem;height:320px}
+  button{background:#007bff;color:#fff;border:0;font-weight:600;cursor:pointer;margin-top:1rem}
+  button.sec{background:#6c757d;margin-top:.5rem} button:disabled{opacity:.6}
+  .row{display:flex;gap:.5rem}.row>*{flex:1}
+  #out{margin-top:1rem;padding:1rem;border-radius:4px;white-space:pre-wrap;word-break:break-word;display:none;font-family:ui-monospace,monospace;font-size:.85rem}
+  #out.ok{display:block;background:#d4edda;color:#155724} #out.err{display:block;background:#f8d7da;color:#721c24}
+  small{color:#666}
+</style>
+</head>
+<body>
+<div class="c">
+  <h1>Print API Demo</h1>
+  <small>Sends a JSON job to <code>print.php</code> with an <code>Authorization: Bearer</code> header. The token is kept only in this page's memory.</small>
+
+  <label for="token">API token</label>
+  <input type="password" id="token" autocomplete="off" placeholder="paste token from bin/make-token.php">
+
+  <label for="job">Job (JSON)</label>
+  <textarea id="job" spellcheck="false"></textarea>
+
+  <label for="img">Add an image block <small>(resized to the max width and converted to black &amp; white in your browser, like a real client would)</small></label>
+  <div class="row">
+    <input type="file" id="img" accept="image/png,image/jpeg,image/gif">
+    <input type="number" id="maxw" value="512" min="8" max="576" title="max width in dots">
+  </div>
+  <button class="sec" id="addImg" type="button">Insert image block into job</button>
+  <button class="sec" id="sample" type="button">Reset to sample job</button>
+
+  <button id="send" type="button">Send print job</button>
+  <div id="out"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SAMPLE = {
+  job_id: "demo-" + Date.now(),
+  blocks: [
+    {type:"text", text:" ORDER #42 ", align:"center", bold:true, invert:true, width:2, height:2},
+    {type:"divider"},
+    {type:"text", text:"Customer: Zoë Müller"},
+    {type:"text", text:"2x Widget          $10.00", bold:true},
+    {type:"text", text:"Thank you!", align:"center", underline:true},
+    {type:"feed", lines:2}
+  ],
+  cut: "partial"
+};
+function reset(){ SAMPLE.job_id = "demo-" + Date.now(); $('job').value = JSON.stringify(SAMPLE, null, 2); }
+reset();
+$('sample').onclick = reset;
+
+// Convert a picture to a hard black & white PNG no wider than maxw (client-side prep).
+$('addImg').onclick = async () => {
+  const f = $('img').files[0]; if (!f) return show('Choose an image first.', false);
+  let job; try { job = JSON.parse($('job').value); } catch { return show('Job JSON is invalid; fix it first.', false); }
+  const bmp = await createImageBitmap(f);
+  const maxw = Math.min(576, Math.max(8, +$('maxw').value || 512));
+  const scale = Math.min(1, maxw / bmp.width);
+  const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,w,h); ctx.drawImage(bmp,0,0,w,h);
+  const d = ctx.getImageData(0,0,w,h);
+  for (let i=0;i<d.data.length;i+=4){ const l=.299*d.data[i]+.587*d.data[i+1]+.114*d.data[i+2]; const v=l<128?0:255; d.data[i]=d.data[i+1]=d.data[i+2]=v; }
+  ctx.putImageData(d,0,0);
+  const b64 = cv.toDataURL('image/png').split(',')[1];
+  job.blocks = job.blocks || [];
+  job.blocks.push({type:'image', data:b64, align:'center'});
+  $('job').value = JSON.stringify(job, null, 2);
+  show(`Added ${w}x${h} image block (${Math.round(b64.length*.75/1024)} KB).`, true);
+};
+
+function show(msg, ok){ const o=$('out'); o.className = ok?'ok':'err'; o.textContent = msg; }
+
+$('send').onclick = async () => {
+  const btn = $('send'); let body;
+  try { body = JSON.stringify(JSON.parse($('job').value)); } catch(e) { return show('Job JSON is invalid: '+e.message, false); }
+  btn.disabled = true; btn.textContent = 'Sending...';
+  try {
+    const r = await fetch('print.php', {method:'POST', headers:{'Authorization':'Bearer '+$('token').value,'Content-Type':'application/json'}, body});
+    const txt = await r.text();
+    let j = null; try { j = JSON.parse(txt); } catch {}
+    show(`HTTP ${r.status}\n` + (j ? JSON.stringify(j, null, 2) : (txt || '(empty response body: check the PHP/web server error log)')), r.ok && j && j.success);
+  } catch(e) { show('Network error: '+e.message, false); }
+  btn.disabled = false; btn.textContent = 'Send print job';
+};
+</script>
+</body>
+</html>
