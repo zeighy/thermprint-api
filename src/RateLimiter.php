@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Emgr\Api;
+namespace Thermprint\Api;
 
 /** Small file-backed sliding-window limiter (no external services needed). */
 final class RateLimiter

@@ -5,7 +5,7 @@ declare(strict_types=1);
 // Usage: php tests/make_test_sheet.php
 require dirname(__DIR__) . '/src/bootstrap.php';
 
-use Emgr\Api\{Config, JobBuilder};
+use Thermprint\Api\{Config, JobBuilder};
 
 const W = 512;
 

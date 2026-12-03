@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Emgr\Api;
+namespace Thermprint\Api;
 
 /** JSON-lines log. Never log job content or tokens, only metadata. */
 final class Log

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Emgr\Api;
+namespace Thermprint\Api;
 
 /** An error that is safe to show to the API client. */
 final class ApiException extends \RuntimeException

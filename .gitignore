@@ -1,0 +1,13 @@
+# Local config holds client token hashes and the printer address
+/config/config.php
+
+# Runtime data: logs, rate-limit state, printer lock
+/storage/*
+!/storage/.gitkeep
+!/storage/.htaccess
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp

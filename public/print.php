@@ -3,9 +3,9 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/bootstrap.php';
 
-use Emgr\Api\ApiException;
-use Emgr\Api\Config;
-use Emgr\Api\Handler;
+use Thermprint\Api\ApiException;
+use Thermprint\Api\Config;
+use Thermprint\Api\Handler;
 
 ini_set('display_errors', '0');
 set_time_limit(120);
