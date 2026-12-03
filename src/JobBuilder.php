@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Emgr\Api;
+namespace Thermprint\Api;
 
 /**
  * Validates a decoded JSON job and renders it to ESC/POS bytes.

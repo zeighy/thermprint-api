@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Emgr\Api;
+namespace Thermprint\Api;
 
 /**
  * Unicode -> PC858 (CP850 with euro at 0xD5) encoder. Self-contained so we do not depend on the

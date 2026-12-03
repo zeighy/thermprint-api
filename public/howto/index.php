@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/src/bootstrap.php';
 
-use Emgr\Api\Config;
+use Thermprint\Api\Config;
 
 // Show the live limits from this server's config (never anything sensitive like the printer address or tokens).
 try {

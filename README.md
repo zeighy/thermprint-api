@@ -1,14 +1,28 @@
-# Print API
+# thermprint-api
 
-Standalone, dependency-free PHP (8.1+, needs `gd` and `mbstring`) service that accepts JSON print jobs and sends them to an Epson ESC/POS printer over TCP 9100. It does not use the parent app's code or `vendor/`.
+Dependency-free PHP (8.1+, needs `gd` and `mbstring`) service that accepts JSON print jobs over HTTP and sends them to an Epson ESC/POS thermal printer over TCP 9100. No Composer, no framework: clone it, configure it, and serve `public/`.
+
+## Layout
+```
+public/    web root: print.php (the API), index.php (landing), howto/ (client docs), demo.html (manual test page)
+src/       classes (namespace Thermprint\Api), loaded by src/bootstrap.php
+config/    config.example.php; copy to config.php (git-ignored)
+storage/   runtime data: logs, rate-limit state, printer lock (contents git-ignored)
+bin/       make-token.php
+tests/     run.php (test suite), fake_printer.php, make_test_sheet.php, samples/
+```
 
 ## Setup
-1. Point the web server's document root (or an alias) at `api/public/`. Only that directory should be served; `.htaccess` files deny the rest on Apache. On nginx, don't serve anything outside `public/`.
-2. `cp config/config.example.php config/config.php`
-3. Make `storage/` writable by the web server user, e.g. `sudo chown -R www-data: storage && sudo chmod 770 storage` (user may differ: php-fpm/apache/nginx). If it isn't, the API returns `storage_not_writable`.
-4. `php bin/make-token.php <client-name>`: give the client the token and paste the hash into `config/config.php`.
-5. Serve over HTTPS if the API is ever reachable beyond a trusted LAN. Tokens are bearer credentials.
-6. `php tests/run.php` runs the tests (uses a fake printer on localhost). `public/demo.html` is a manual test page; remove it in production.
+1. Clone the repo somewhere outside your existing document roots, e.g. `git clone https://github.com/zeighy/thermprint-api /var/www/thermprint-api`.
+2. Point the web server's document root (or an alias) at `public/`. Only that directory should be served; the `.htaccess` files deny the rest on Apache. On nginx, don't serve anything outside `public/`.
+3. `cp config/config.example.php config/config.php` and set at least the printer `host`.
+4. Make `storage/` writable by the web server user, e.g. `sudo chown -R www-data: storage && sudo chmod 770 storage` (user may differ: php-fpm/apache/nginx). If it isn't, the API returns `storage_not_writable`.
+5. `php bin/make-token.php <client-name>`: give the client the token and paste the hash into `config/config.php`.
+6. Serve over HTTPS if the API is ever reachable beyond a trusted LAN. Tokens are bearer credentials.
+7. `public/demo.html` is a manual test page; remove it in production.
+
+## Tests
+`php tests/run.php` runs the suite against a fake printer on localhost; it needs no config and writes only to the system temp dir. `php tests/make_test_sheet.php` regenerates `tests/samples/test-sheet.json`, a job that exercises every formatting option for printing on real hardware.
 
 ## Help page for client developers
 `/howto/` (served from `public/howto/index.php`) documents the format, supported characters, image prep, limits and errors for people integrating with the API. The numbers shown come from the live config, so they stay accurate if you change limits. `/` has a small landing page linking to it and the demo.

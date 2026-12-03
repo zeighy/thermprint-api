@@ -4,7 +4,7 @@ declare(strict_types=1);
 // Dependency-free tests. Run: php tests/run.php
 require dirname(__DIR__) . '/src/bootstrap.php';
 
-use Emgr\Api\{ApiException, Config, Handler, JobBuilder, Net};
+use Thermprint\Api\{ApiException, Config, Handler, JobBuilder, Net};
 
 $fail = 0;
 function check(string $name, bool $ok, string $extra = ''): void
@@ -30,7 +30,7 @@ function png(int $w, int $h, bool $alpha = false): string
     return (string)ob_get_clean();
 }
 
-$tmp = sys_get_temp_dir() . '/emgr_api_test_' . getmypid();
+$tmp = sys_get_temp_dir() . '/thermprint_api_test_' . getmypid();
 mkdir($tmp);
 $port = random_int(20000, 60000);
 $out = "$tmp/printed.bin";
@@ -97,9 +97,9 @@ foreach ($bad as $name => $job) {
 
 check('divider is exactly 42 columns', str_contains($b->build(['blocks' => [['type' => 'divider', 'char' => '=']]]), str_repeat('=', 42) . "\n") && !str_contains($b->build(['blocks' => [['type' => 'divider', 'char' => '=']]]), str_repeat('=', 43)));
 
-check('cp858: Zoë Müller', \Emgr\Api\Cp858::encode('Zoë Müller') === "Zo\x89 M\x81ller");
-check('cp858: unmappable is per-char ?', \Emgr\Api\Cp858::encode('a日b') === 'a?b');
-check('cp858: smart quotes and dashes', \Emgr\Api\Cp858::encode('“a” – b') === '"a" - b');
+check('cp858: Zoë Müller', \Thermprint\Api\Cp858::encode('Zoë Müller') === "Zo\x89 M\x81ller");
+check('cp858: unmappable is per-char ?', \Thermprint\Api\Cp858::encode('a日b') === 'a?b');
+check('cp858: smart quotes and dashes', \Thermprint\Api\Cp858::encode('“a” – b') === '"a" - b');
 
 echo "Net\n";
 check('cidr in', Net::ipInRange('192.168.5.9', '192.168.0.0/16'));

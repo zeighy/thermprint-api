@@ -1,0 +1,4 @@
+# Only public/ should be web-accessible. If the document root (or an alias)
+# points at public/ this file is never read; it guards the case where the
+# whole checkout ends up under a document root.
+Require all denied
