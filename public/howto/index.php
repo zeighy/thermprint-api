@@ -145,7 +145,7 @@ header('X-Content-Type-Options: nosniff');
   Western European accents: <span class="mono">àáâãäå èéêë ìíîï òóôõö ùúûü ý ÿ ñ ç ß æ ø ð þ</span> and capitals<br>
   <span class="mono">€ £ ¥ ¢ ¤</span> currency<br>
   <span class="mono">± × ÷ ¼ ½ ¾ ¹ ² ³ ° µ ¬ ¿ ¡ © ® § ¶ · « » ª º</span><br>
-  Box drawing <span class="mono">┌─┐│└┘├┤┬┴┼ ╔═╗║╚╝</span> and blocks/shades <span class="mono">█ ▀ ▄ ▌ ▐ ░ ▒ ▓ ■</span><br>
+  Box drawing <span class="mono">┌─┐│└┘├┤┬┴┼ ╔═╗║╚╝</span> and blocks/shades <span class="mono">█ ▀ ▄ ░ ▒ ▓ ■</span><br>
   Smart quotes, en/em dashes, <code>…</code>, <code>•</code> and <code>™</code> are converted to plain ASCII look-alikes
 </td><td>
   Anything outside the set above prints as <code class="no">?</code> (one <code>?</code> per character; the rest of the line is fine):<br>

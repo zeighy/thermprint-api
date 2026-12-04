@@ -9,7 +9,7 @@
   .c{background:#fff;padding:1.5rem 2rem;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.1);max-width:760px;width:100%}
   h1{margin-top:0} label{display:block;font-weight:600;margin:1rem 0 .3rem}
   input,textarea,button{width:100%;box-sizing:border-box;padding:.6rem;font-size:1rem;border:1px solid #ccc;border-radius:4px}
-  textarea{font-family:ui-monospace,monospace;font-size:.85rem;height:320px}
+  textarea{font-family:ui-monospace,monospace;font-size:.8rem;height:420px;white-space:pre;overflow:auto}
   button{background:#007bff;color:#fff;border:0;font-weight:600;cursor:pointer;margin-top:1rem}
   button.sec{background:#6c757d;margin-top:.5rem} button:disabled{opacity:.6}
   .row{display:flex;gap:.5rem}.row>*{flex:1}
@@ -21,13 +21,14 @@
 <body>
 <div class="c">
   <h1>Print API Demo</h1>
-  <small>Sends a JSON job to <code>print.php</code> with an <code>Authorization: Bearer</code> header. The token is kept only in this page's memory.</small>
+  <small>Sends a JSON job to <code>print.php</code> with an <code>Authorization: Bearer</code> header. The token is kept only in this page's memory.
+  The default job is a full tour of everything the API can print (every text style, size, character group, image type, divider and feed), following the <a href="howto/">how-to page</a>. Its images are drawn and prepared in your browser.</small>
 
   <label for="token">API token</label>
   <input type="password" id="token" autocomplete="off" placeholder="paste token from bin/make-token.php">
 
   <label for="job">Job (JSON)</label>
-  <textarea id="job" spellcheck="false"></textarea>
+  <textarea id="job" spellcheck="false" wrap="off"></textarea>
 
   <label for="img">Add an image block <small>(resized to the max width and converted to black &amp; white in your browser, like a real client would)</small></label>
   <div class="row">
@@ -35,7 +36,10 @@
     <input type="number" id="maxw" value="512" min="8" max="576" title="max width in dots">
   </div>
   <button class="sec" id="addImg" type="button">Insert image block into job</button>
-  <button class="sec" id="sample" type="button">Reset to sample job</button>
+  <div class="row">
+    <button class="sec" id="sample" type="button">Reset to full demo job</button>
+    <button class="sec" id="short" type="button">Load short receipt</button>
+  </div>
 
   <button id="send" type="button">Send print job</button>
   <div id="out"></div>
@@ -43,21 +47,333 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const SAMPLE = {
-  job_id: "demo-" + Date.now(),
-  blocks: [
-    {type:"text", text:" ORDER #42 ", align:"center", bold:true, invert:true, width:2, height:2},
-    {type:"divider"},
-    {type:"text", text:"Customer: Zoë Müller"},
-    {type:"text", text:"2x Widget          $10.00", bold:true},
-    {type:"text", text:"Thank you!", align:"center", underline:true},
-    {type:"feed", lines:2}
-  ],
-  cut: "partial"
-};
-function reset(){ SAMPLE.job_id = "demo-" + Date.now(); $('job').value = JSON.stringify(SAMPLE, null, 2); }
-reset();
-$('sample').onclick = reset;
+const COLS = 42, COLS_B = 56; // characters per line in font A / font B with the default 512-dot print area
+
+// ---------------------------------------------------------------- image helpers (client-side prep)
+
+function canvas(w, h, transparent = false) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const ctx = cv.getContext('2d');
+  if (!transparent) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); }
+  ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
+  return [cv, ctx];
+}
+const b64 = cv => cv.toDataURL('image/png').split(',')[1];
+
+// Floyd-Steinberg dither to pure black/white, so greys and gradients survive the printer's threshold.
+function dither(cv) {
+  const ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  const d = ctx.getImageData(0, 0, w, h), px = d.data, lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) lum[i] = .299 * px[i*4] + .587 * px[i*4+1] + .114 * px[i*4+2];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, old = lum[i], nv = old < 128 ? 0 : 255, err = old - nv;
+    lum[i] = nv;
+    if (x + 1 < w) lum[i+1] += err * 7/16;
+    if (y + 1 < h) {
+      if (x > 0) lum[i+w-1] += err * 3/16;
+      lum[i+w] += err * 5/16;
+      if (x + 1 < w) lum[i+w+1] += err * 1/16;
+    }
+  }
+  for (let i = 0; i < w * h; i++) { px[i*4] = px[i*4+1] = px[i*4+2] = lum[i]; px[i*4+3] = 255; }
+  ctx.putImageData(d, 0, 0);
+  return cv;
+}
+
+function star(ctx, cx, cy, ro, ri) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? ri : ro, a = -Math.PI / 2 + i * Math.PI / 5;
+    ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+// Logo: solid line art, 400x110, sent as-is.
+function logoImage() {
+  const [cv, c] = canvas(400, 110);
+  c.lineWidth = 4; c.beginPath(); c.roundRect(2, 2, 396, 106, 16); c.stroke();
+  // little printer icon
+  c.fillRect(24, 40, 70, 40); c.clearRect(32, 48, 54, 6);
+  c.fillStyle = '#fff'; c.fillRect(36, 70, 46, 22); c.fillStyle = '#000';
+  c.lineWidth = 3; c.strokeRect(36, 70, 46, 30); c.strokeRect(36, 20, 46, 20);
+  for (let y = 78; y < 98; y += 6) c.fillRect(42, y, 34, 2);
+  c.font = 'bold 44px system-ui, sans-serif'; c.textBaseline = 'middle';
+  c.fillText('thermprint', 110, 50);
+  c.font = '18px system-ui, sans-serif'; c.fillText('JSON in, paper out', 112, 86);
+  return cv;
+}
+
+// A grey-scale "photo" (sky, sun, mountains, lake), dithered before sending.
+function pictureImage() {
+  const w = 512, h = 240, [cv, c] = canvas(w, h);
+  let g = c.createLinearGradient(0, 0, 0, 150); g.addColorStop(0, '#555'); g.addColorStop(1, '#f2f2f2');
+  c.fillStyle = g; c.fillRect(0, 0, w, 150);
+  g = c.createRadialGradient(360, 70, 5, 360, 70, 70); g.addColorStop(0, '#fff'); g.addColorStop(.45, '#eee'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.beginPath(); c.arc(360, 70, 70, 0, Math.PI * 2); c.fill();
+  const ridge = (pts, shade) => {
+    c.fillStyle = shade; c.beginPath(); c.moveTo(0, 150);
+    pts.forEach(([x, y]) => c.lineTo(x, y)); c.lineTo(w, 150); c.closePath(); c.fill();
+  };
+  ridge([[0, 110], [60, 70], [120, 105], [190, 45], [260, 100], [320, 80], [400, 120], [470, 85], [512, 100]], '#888');
+  ridge([[0, 135], [80, 100], [150, 130], [230, 95], [300, 135], [380, 105], [450, 130], [512, 115]], '#444');
+  g = c.createLinearGradient(0, 150, 0, h); g.addColorStop(0, '#bbb'); g.addColorStop(1, '#333');
+  c.fillStyle = g; c.fillRect(0, 150, w, h - 150);
+  c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 2;
+  for (let y = 160; y < h; y += 14) { c.beginPath(); c.moveTo(300 + (y % 28), y); c.lineTo(420 - (y % 28), y); c.stroke(); }
+  c.lineWidth = 3; c.strokeStyle = '#000'; c.strokeRect(1.5, 1.5, w - 3, h - 3);
+  return dither(cv);
+}
+
+// Graphics: shapes, line weights and checkerboards. Pure black/white, so no dithering needed.
+function graphicsImage() {
+  const w = 512, h = 220, [cv, c] = canvas(w, h);
+  c.beginPath(); c.arc(50, 50, 40, 0, Math.PI * 2); c.fill();
+  c.lineWidth = 6; c.beginPath(); c.arc(150, 50, 37, 0, Math.PI * 2); c.stroke();
+  c.fillRect(210, 10, 80, 80);
+  c.beginPath(); c.moveTo(350, 10); c.lineTo(395, 90); c.lineTo(305, 90); c.closePath(); c.fill();
+  star(c, 460, 52, 44, 18);
+  [1, 2, 4, 8].forEach((t, i) => c.fillRect(10, 112 + i * 22, 230, t));
+  [1, 2, 4, 8].forEach((s, i) => {
+    const x0 = 262 + i * 62, y0 = 110;
+    for (let y = 0; y < 56; y += s) for (let x = 0; x < 56; x += s)
+      if (((x / s) + (y / s)) % 2 === 0) c.fillRect(x0 + x, y0 + y, s, s);
+  });
+  for (let x = 10; x < 502; x += 6) c.fillRect(x, 186, x % 18 === 10 ? 4 : 2, 28); // barcode-style stripes
+  return cv;
+}
+
+// A plain grey gradient. As-is it shows how the threshold splits greys; dithered it keeps its shading.
+function gradientImage() {
+  const [cv, c] = canvas(512, 40);
+  const g = c.createLinearGradient(0, 0, 512, 0); g.addColorStop(0, '#000'); g.addColorStop(1, '#fff');
+  c.fillStyle = g; c.fillRect(0, 0, 512, 40);
+  return cv;
+}
+
+// Small icon with a transparent background (flattened onto white by the server).
+function iconImage() {
+  const [cv, c] = canvas(96, 64, true);
+  c.lineWidth = 5; c.beginPath(); c.roundRect(4, 4, 88, 56, 10); c.stroke();
+  c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('OK', 48, 34);
+  return cv;
+}
+
+// Symbols and non-Latin scripts the code page lacks, rendered as an image instead.
+function scriptsImage() {
+  const [cv, c] = canvas(512, 130);
+  c.font = '30px system-ui, "Noto Sans", "Noto Sans CJK JP", sans-serif'; c.textBaseline = 'top';
+  c.fillText('日本語 中文 한국어 ไทย', 8, 6);
+  c.fillText('Привет Γειά σου שלום مرحبا', 8, 48);
+  c.fillText('★ ✓ ✗ → ← ♥ ♪ ☺ ▲ ● ☕', 8, 90);
+  return dither(cv);
+}
+
+// ---------------------------------------------------------------- the demo job
+
+const T = (text, o = {}) => ({type: 'text', text, ...o});
+const H = title => T(title, {bold: true, underline: 1});
+const D = (char = '-') => ({type: 'divider', char});
+const F = lines => ({type: 'feed', lines});
+const I = (data, o = {}) => ({type: 'image', data, ...o});
+const row = (l, r, n = COLS) => l + r.padStart(n - l.length);
+const cols = (a, b, c) => a.padEnd(24) + b.padStart(5) + c.padStart(13);
+const cell = (a, b) => '│' + a.padEnd(20) + '│' + b.padEnd(19) + '│';
+
+function demoJob() {
+  const ruler = n => Array.from({length: n}, (_, i) => (i + 1) % 10).join('');
+  const icon = b64(iconImage());
+  return {
+    job_id: 'demo-' + Date.now(),
+    blocks: [
+      T(' THERMPRINT DEMO ', {align: 'center', bold: true, invert: true, width: 2, height: 2}),
+      F(1),
+      I(b64(logoImage()), {align: 'center'}),
+      T('Everything the API can print, section by', {align: 'center', font: 'b'}),
+      T('section, in the same order as the how-to page.', {align: 'center', font: 'b'}),
+      D('='),
+
+      H('1. TEXT STYLES'),
+      T('Normal text (no options)'),
+      T('bold: true', {bold: true}),
+      T('underline: 1 or true (thin)', {underline: 1}),
+      T('underline: 2 (thick)', {underline: 2}),
+      T('invert: true (white on black)', {invert: true}),
+      T('bold + underline 2 + invert', {bold: true, underline: 2, invert: true}),
+      T('font: "b" is the smaller font', {font: 'b'}),
+      T('font "b" + bold + underline', {font: 'b', bold: true, underline: 1}),
+      T('font "b" + invert', {font: 'b', invert: true}),
+      D(),
+
+      H('2. ALIGNMENT'),
+      T('align: "left" (default)'),
+      T('align: "center"', {align: 'center'}),
+      T('align: "right"', {align: 'right'}),
+      T('font b, left', {font: 'b'}),
+      T('font b, center', {font: 'b', align: 'center'}),
+      T('font b, right', {font: 'b', align: 'right'}),
+      T('2x2, centered', {width: 2, height: 2, align: 'center'}),
+      D(),
+
+      H('3. TEXT SIZES (width x height, 1-4)'),
+      T('Normal  1x1'),
+      T('Wide    2x1', {width: 2}),
+      T('Tall    1x2', {height: 2}),
+      T('Double  2x2', {width: 2, height: 2}),
+      T('Triple 3x3', {width: 3, height: 3}),
+      T('4x4 MAX', {width: 4, height: 4}),
+      T('Any mix: 3x1', {width: 3}),
+      T('Any mix: 1x4', {height: 4}),
+      T('Font B at 2x2', {font: 'b', width: 2, height: 2}),
+      T(' SALE ', {width: 3, height: 3, bold: true, invert: true, align: 'center'}),
+      T('Sizes can share a line: ', {newline: false}),
+      T('BIG', {width: 2, height: 2, bold: true, newline: false}),
+      T(' small', {font: 'b'}),
+      D(),
+
+      H('4. LINE WIDTH AND WRAPPING'),
+      T(`Font A: ${COLS} characters per line`, {font: 'b'}),
+      T(ruler(COLS)),
+      T(`Font B: ${COLS_B} characters per line`, {font: 'b'}),
+      T(ruler(COLS_B), {font: 'b'}),
+      T(`Width 2: ${COLS / 2} characters per line`, {font: 'b'}),
+      T(ruler(COLS / 2), {width: 2}),
+      T('Long lines wrap at the right edge, even in the middle of a word: there is no word wrap, so wrap or pad text yourself.'),
+      T('A \\n in the text\nstarts a new line\ninside one block.'),
+      T('Tabs\tbecome\tfour spaces.'),
+      D(),
+
+      H('5. MIXED STYLES ON ONE LINE'),
+      T('One line: ', {newline: false}),
+      T('bold', {bold: true, newline: false}),
+      T(' + ', {newline: false}),
+      T('underline', {underline: 1, newline: false}),
+      T(' + ', {newline: false}),
+      T('invert', {invert: true}),
+      T('TOTAL ', {align: 'right', newline: false}),
+      T('$13.50', {align: 'right', bold: true, width: 2, height: 2}),
+      D(),
+
+      H('6. COLUMNS AND TABLES'),
+      T(cols('Item', 'Qty', 'Price'), {bold: true}),
+      T(cols('Flat white', '2', '$9.00')),
+      T(cols('Croissant', '1', '$4.50')),
+      T(cols('Sparkling water 330ml', '3', '$7.50')),
+      T('┌' + '─'.repeat(20) + '┬' + '─'.repeat(19) + '┐'),
+      T(cell(' Box drawing', ' makes real tables')),
+      T('├' + '─'.repeat(20) + '┼' + '─'.repeat(19) + '┤'),
+      T(cell(' Single lines', ' ┌─┬┐ ├┼┤ └┴┘ │')),
+      T('└' + '─'.repeat(20) + '┴' + '─'.repeat(19) + '┘'),
+      T('╔' + '═'.repeat(40) + '╗'),
+      T('║' + ' Double lines  ╔ ═ ╦ ╗ ╠ ╬ ╣ ╚ ╩ ╝ ║'.padEnd(40) + '║'),
+      T('╚' + '═'.repeat(40) + '╝'),
+      D(),
+
+      H('7. CHARACTERS (PC858)'),
+      T('Letters, digits, ASCII punctuation', {font: 'b'}),
+      T('ABCDEFGHIJKLMNOPQRSTUVWXYZ'),
+      T('abcdefghijklmnopqrstuvwxyz 0123456789'),
+      T('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~'),
+      T('Western European accents', {font: 'b'}),
+      T('àáâãäå èéêë ìíîï òóôõö ùúûü ý ÿ ñ ç'),
+      T('ÀÁÂÃÄÅ ÈÉÊË ÌÍÎÏ ÒÓÔÕÖ ÙÚÛÜ Ý Ñ Ç'),
+      T('ß æ Æ ø Ø ð Ð þ Þ'),
+      T('Zoë Müller, São Paulo, Québec, Zürich'),
+      T('Currency, maths and marks', {font: 'b'}),
+      T('€ £ ¥ ¢ ¤ $   €4.50  £9.99  ¥1000'),
+      T('± × ÷ ¼ ½ ¾ ¹ ² ³ ° µ ¬ ¿ ¡'),
+      T('© ® § ¶ · « » ª º'),
+      T('Blocks and shades', {font: 'b'}),
+      T('░'.repeat(14) + '▒'.repeat(14) + '▓'.repeat(14)),
+      T('█'.repeat(14) + '▀▄'.repeat(7) + '■ '.repeat(7)),
+      T('Converted to ASCII look-alikes', {font: 'b'}),
+      T('“smart” ‘quotes’ – en — em … • ™'),
+      T('Not supported: each prints as ?', {font: 'b'}),
+      T('Emoji 😀 日本 Жж Ωω ♥ ★ ✓ → ▲ ●'),
+      T('Combining accent: é (send é instead)'),
+      T('Control chars are removed: A\u0007B\u001bC'),
+      D(),
+
+      H('8. OTHER SCRIPTS AND SYMBOLS'),
+      T('Not in the code page? Send it as an image:', {font: 'b'}),
+      I(b64(scriptsImage()), {align: 'center'}),
+      D(),
+
+      H('9. IMAGES'),
+      T('Line art and graphics print sharp as-is:', {font: 'b'}),
+      I(b64(graphicsImage()), {align: 'center'}),
+      T('Photos must be dithered by you first:', {font: 'b'}),
+      I(b64(pictureImage()), {align: 'center'}),
+      T('Grey gradient sent as-is: the threshold (1-254,', {font: 'b'}),
+      T('here 128) splits it into hard black and white.', {font: 'b'}),
+      I(b64(gradientImage()), {threshold: 128}),
+      T('Same gradient, dithered before sending:', {font: 'b'}),
+      I(b64(dither(gradientImage()))),
+      T('Narrow images: align left / center / right.', {font: 'b'}),
+      T('Transparent areas print white.', {font: 'b'}),
+      I(icon, {align: 'left'}),
+      I(icon, {align: 'center'}),
+      I(icon, {align: 'right'}),
+      D(),
+
+      H('10. DIVIDERS'),
+      T('char: "-" "=" "*" "_" "."', {font: 'b'}),
+      D('-'), D('='), D('*'), D('_'), D('.'),
+
+      H('11. FEED'),
+      T('feed: 3 blank lines follow'),
+      F(3),
+      T('...and printing carries on.'),
+      D(),
+
+      H('12. EXAMPLE RECEIPT'),
+      T(' ACME CAFE ', {align: 'center', bold: true, invert: true, width: 2, height: 2}),
+      T('Order #1042', {align: 'center'}),
+      D('='),
+      T(row('2x Flat white', '$9.00')),
+      T(row('1x Croissant', '$4.50')),
+      D('-'),
+      T('TOTAL  $13.50', {bold: true, align: 'right', width: 2}),
+      F(1),
+      T('Thank you!', {align: 'center', underline: true}),
+      D('='),
+
+      F(1),
+      T(' END OF DEMO ', {align: 'center', bold: true, invert: true, width: 2}),
+      T('cut: "partial" (or "full" / "none")', {align: 'center', font: 'b'})
+    ],
+    cut: 'partial'
+  };
+}
+
+function shortJob() {
+  return {
+    job_id: 'demo-' + Date.now(),
+    blocks: [
+      T(' ORDER #42 ', {align: 'center', bold: true, invert: true, width: 2, height: 2}),
+      D(),
+      T('Customer: Zoë Müller'),
+      T(row('2x Widget', '$10.00'), {bold: true}),
+      T('Thank you!', {align: 'center', underline: true}),
+      F(2)
+    ],
+    cut: 'partial'
+  };
+}
+
+// One block per line, so a long job stays readable in the textarea.
+function fmt(job) {
+  const {blocks = [], ...rest} = job, keys = Object.keys(rest);
+  const head = keys.filter(k => k !== 'cut').map(k => `  ${JSON.stringify(k)}: ${JSON.stringify(rest[k])},`);
+  const tail = keys.filter(k => k === 'cut').map(k => `,\n  ${JSON.stringify(k)}: ${JSON.stringify(rest[k])}`).join('');
+  return `{\n${head.join('\n')}${head.length ? '\n' : ''}  "blocks": [\n${blocks.map(b => '    ' + JSON.stringify(b)).join(',\n')}\n  ]${tail}\n}`;
+}
+
+function load(job) { $('job').value = fmt(job); $('job').scrollTop = 0; }
+load(demoJob());
+$('sample').onclick = () => load(demoJob());
+$('short').onclick = () => load(shortJob());
 
 // Convert a picture to a hard black & white PNG no wider than maxw (client-side prep).
 $('addImg').onclick = async () => {
@@ -72,11 +388,11 @@ $('addImg').onclick = async () => {
   const d = ctx.getImageData(0,0,w,h);
   for (let i=0;i<d.data.length;i+=4){ const l=.299*d.data[i]+.587*d.data[i+1]+.114*d.data[i+2]; const v=l<128?0:255; d.data[i]=d.data[i+1]=d.data[i+2]=v; }
   ctx.putImageData(d,0,0);
-  const b64 = cv.toDataURL('image/png').split(',')[1];
+  const data = cv.toDataURL('image/png').split(',')[1];
   job.blocks = job.blocks || [];
-  job.blocks.push({type:'image', data:b64, align:'center'});
-  $('job').value = JSON.stringify(job, null, 2);
-  show(`Added ${w}x${h} image block (${Math.round(b64.length*.75/1024)} KB).`, true);
+  job.blocks.push({type:'image', data, align:'center'});
+  $('job').value = fmt(job);
+  show(`Added ${w}x${h} image block (${Math.round(data.length*.75/1024)} KB).`, true);
 };
 
 function show(msg, ok){ const o=$('out'); o.className = ok?'ok':'err'; o.textContent = msg; }
